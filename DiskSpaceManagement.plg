@@ -795,6 +795,7 @@ EXCLUDED_DISKS=$(get_cfg "EXCLUDED_DISKS")
 
 # Apply default values if configuration is missing
 THRESHOLD_GB=${THRESHOLD_GB:-50}
+THRESHOLD_FREE_GB=$(awk -v t="$THRESHOLD_GB" 'BEGIN { printf "%.4f", t * 1.024 }')
 DRY_RUN=${DRY_RUN:-true}
 LOG_FILE=${LOG_FILE:-/var/log/diskspacemanagement.log}
 NOTIFY=${NOTIFY:-true}
@@ -907,7 +908,7 @@ IFS='|' read -r -a PATH_ARRAY <<< "$MANAGED_PATHS"
 ANY_DISK_BELOW_THRESHOLD=false
 
 log_msg "--- Disk Space Management: Execution Started ---"
-log_msg "Threshold set to: ${THRESHOLD_GB}GB"
+log_msg "Threshold set to: ${THRESHOLD_GB}GB in Unraid's Minimum free space units (${THRESHOLD_FREE_GB}GB)"
 [ "$DRY_RUN" == "true" ] && log_msg "*** DRY RUN MODE ENABLED ***"
 
 # ============================================================================
@@ -919,14 +920,14 @@ for disk in /mnt/disk[0-9]*; do
     [[ ",$EXCLUDED_DISKS," == *",$disk,"* ]] && continue
 
     initial_free=$(get_free_gb "$disk")
-    is_below=$(awk -v cur="$initial_free" -v thold="$THRESHOLD_GB" 'BEGIN { print (cur < thold) }')
+    is_below=$(awk -v cur="$initial_free" -v thold="$THRESHOLD_FREE_GB" 'BEGIN { print (cur < thold) }')
     if [ "$is_below" -eq 1 ]; then
         ANY_DISK_BELOW_THRESHOLD=true
         log_msg "Disk $D_NAME is below threshold. Free: ${initial_free}GB."
         while true; do
             if [ -f "$STOP_FILE" ]; then log_msg "STOP SIGNAL DETECTED. Stopping gracefully."; break 2; fi
             curr_sim_free=${DISK_SIMULATED_FREE[$D_NAME]}
-            is_now_above=$(awk -v cur="$curr_sim_free" -v thold="$THRESHOLD_GB" 'BEGIN { print (cur >= thold) }')
+            is_now_above=$(awk -v cur="$curr_sim_free" -v thold="$THRESHOLD_FREE_GB" 'BEGIN { print (cur >= thold) }')
             if [ "$is_now_above" -eq 1 ]; then
                 log_msg "Disk $D_NAME is now above threshold (${curr_sim_free}GB). Stopping moves."
                 break
