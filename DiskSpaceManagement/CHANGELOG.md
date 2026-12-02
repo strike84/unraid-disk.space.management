@@ -1,4 +1,7 @@
 # Changelog
+## 2026.12.02
+- Script: The threshold now uses the units of Unraid's "Minimum free space" share setting. Unraid saves "100 GB" as 100000000 KiB, which is 102.4 GB, and the script now compares free space against that value. Before, it compared against 100 GB, so a disk with 101 GB free was already below Unraid's minimum (the share stopped writing to it) but still above the threshold (nothing was moved).
+
 ## 2026.09.18
 - Script/UI: Added "Only when a disk was below threshold" to the Notifications setting, to skip the daily "nothing to move" notification.
 - Script: The notification description is now a single plain-text line, so notification agents (Telegram, Discord, Pushover, ...) no longer show literal `<br>`/`<b>` tags. The multi-line summary moved to the notification message (email, archive).

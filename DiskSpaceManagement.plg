@@ -2,7 +2,7 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name "DiskSpaceManagement">
 <!ENTITY author "strike">
-<!ENTITY version "2026.09.18">
+<!ENTITY version "2026.12.02">
 <!ENTITY launch "Settings/DiskSpaceManagement">
 <!ENTITY plugdir "/boot/config/plugins/&name;">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/strike84/unraid-disk.space.management/refs/heads/main/DiskSpaceManagement.plg">
@@ -50,6 +50,9 @@ if (function_exists('render_dsm_ui')) {
 <INLINE>
 <![CDATA[
 # Changelog
+## 2026.12.02
+- Script: The threshold now uses the units of Unraid's "Minimum free space" share setting. Unraid saves "100 GB" as 100000000 KiB, which is 102.4 GB, and the script now compares free space against that value. Before, it compared against 100 GB, so a disk with 101 GB free was already below Unraid's minimum (the share stopped writing to it) but still above the threshold (nothing was moved).
+
 ## 2026.09.18
 - Script/UI: Added "Only when a disk was below threshold" to the Notifications setting, to skip the daily "nothing to move" notification.
 - Script: The notification description is now a single plain-text line, so notification agents (Telegram, Discord, Pushover, ...) no longer show literal `<br>`/`<b>` tags. The multi-line summary moved to the notification message (email, archive).
@@ -168,7 +171,7 @@ if (function_exists('render_dsm_ui')) {
 define('PLUGIN_NAME', 'DiskSpaceManagement');
 define('CONFIG_PATH', '/boot/config/plugins/' . PLUGIN_NAME);
 define('CONFIG_FILE', CONFIG_PATH . '/settings.cfg');
-define('PLUGIN_VERSION', '2026.09.18');
+define('PLUGIN_VERSION', '2026.12.02');
 
 if (!isset($var)) {
     $var = @parse_ini_file('/var/local/emhttp/var.ini', false, INI_SCANNER_RAW) ?: [];
