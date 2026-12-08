@@ -15,6 +15,6 @@ Features:
 - Real-Time Status Tracking: A live dashboard badge displays whether the engine is currently "IDLE" or "RUNNING".
 - Advanced Safety Guards: Integrated protection prevents accidental moves to or from /mnt/user and includes loop prevention logic for simulated runs.
 - Smart DRY RUN Mode: Safely test your configuration with a full simulation that logs exactly what would happen without moving a single file.
-- High-Performance File Transfer: Uses rsync to move data, ensuring all permissions, attributes, and hard links are perfectly preserved.
+- High-Performance File Transfer: Uses rsync to move data, ensuring all permissions and attributes are perfectly preserved.
 - Modernized Log Terminal: Features a dedicated log management tab with a high-visibility console, auto-scrolling, and the ability to clear logs directly from the UI.
 - Automated Scheduling: Fully customizable cron scheduling to ensure management tasks run at the most convenient times for your server.
