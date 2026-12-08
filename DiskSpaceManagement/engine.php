@@ -2,7 +2,7 @@
 define('PLUGIN_NAME', 'DiskSpaceManagement');
 define('CONFIG_PATH', '/boot/config/plugins/' . PLUGIN_NAME);
 define('CONFIG_FILE', CONFIG_PATH . '/settings.cfg');
-define('PLUGIN_VERSION', '2026.04.08');
+define('PLUGIN_VERSION', '2026.12.02');
 
 if (!isset($var)) {
     $var = @parse_ini_file('/var/local/emhttp/var.ini', false, INI_SCANNER_RAW) ?: [];
@@ -301,6 +301,7 @@ function render_dsm_ui() {
                             <label class="dsm-label">Notifications</label>
                             <select id="NOTIFY" class="dsm-input">
                                 <option value="true" <?= get_config_val('NOTIFY', 'true') == 'true' ? 'selected' : '' ?>>Enabled</option>
+                                <option value="below_threshold" <?= get_config_val('NOTIFY', 'true') == 'below_threshold' ? 'selected' : '' ?>>Only when a disk was below threshold</option>
                                 <option value="false" <?= get_config_val('NOTIFY', 'true') == 'false' ? 'selected' : '' ?>>Disabled</option>
                             </select>
                         </div>

@@ -63,6 +63,7 @@ EXCLUDED_DISKS=$(get_cfg "EXCLUDED_DISKS")
 
 # Apply default values if configuration is missing
 THRESHOLD_GB=${THRESHOLD_GB:-50}
+THRESHOLD_FREE_GB=$(awk -v t="$THRESHOLD_GB" 'BEGIN { printf "%.4f", t * 1.024 }')
 DRY_RUN=${DRY_RUN:-true}
 LOG_FILE=${LOG_FILE:-/var/log/diskspacemanagement.log}
 NOTIFY=${NOTIFY:-true}
@@ -175,7 +176,7 @@ IFS='|' read -r -a PATH_ARRAY <<< "$MANAGED_PATHS"
 ANY_DISK_BELOW_THRESHOLD=false
 
 log_msg "--- Disk Space Management: Execution Started ---"
-log_msg "Threshold set to: ${THRESHOLD_GB}GB"
+log_msg "Threshold set to: ${THRESHOLD_GB}GB in Unraid's Minimum free space units (${THRESHOLD_FREE_GB}GB)"
 [ "$DRY_RUN" == "true" ] && log_msg "*** DRY RUN MODE ENABLED ***"
 
 # ============================================================================
@@ -187,14 +188,14 @@ for disk in /mnt/disk[0-9]*; do
     [[ ",$EXCLUDED_DISKS," == *",$disk,"* ]] && continue
 
     initial_free=$(get_free_gb "$disk")
-    is_below=$(awk -v cur="$initial_free" -v thold="$THRESHOLD_GB" 'BEGIN { print (cur < thold) }')
+    is_below=$(awk -v cur="$initial_free" -v thold="$THRESHOLD_FREE_GB" 'BEGIN { print (cur < thold) }')
     if [ "$is_below" -eq 1 ]; then
         ANY_DISK_BELOW_THRESHOLD=true
         log_msg "Disk $D_NAME is below threshold. Free: ${initial_free}GB."
         while true; do
             if [ -f "$STOP_FILE" ]; then log_msg "STOP SIGNAL DETECTED. Stopping gracefully."; break 2; fi
             curr_sim_free=${DISK_SIMULATED_FREE[$D_NAME]}
-            is_now_above=$(awk -v cur="$curr_sim_free" -v thold="$THRESHOLD_GB" 'BEGIN { print (cur >= thold) }')
+            is_now_above=$(awk -v cur="$curr_sim_free" -v thold="$THRESHOLD_FREE_GB" 'BEGIN { print (cur >= thold) }')
             if [ "$is_now_above" -eq 1 ]; then
                 log_msg "Disk $D_NAME is now above threshold (${curr_sim_free}GB). Stopping moves."
                 break
@@ -284,20 +285,26 @@ for disk in /mnt/disk[0-9]*; do
                     # - Folder is locked/in use by another process
                     # - Permission issues prevent size calculation
                     #
-                    # BUG FIX: We do NOT use 'continue' here. Instead, we add the item
-                    # to SIMULATED_PROCESSED_PATHS and let the while loop iterate again.
-                    # This ensures the next valid folder is selected from the same path.
+                    # BUG FIX: the item is added to SIMULATED_PROCESSED_PATHS and
+                    # 'continue 2' restarts the while loop, so the next folder of the
+                    # same path is selected instead of falling through to the next path.
                     # ----------------------------------------------------------------
                     if [ -z "$size" ] || [ "$size" == "0.0000" ]; then
                         log_msg "WARNING: Unable to determine size of '$item'. File might be in use/locked or empty. Skipping to avoid loop."
                         SIMULATED_PROCESSED_PATHS+="$item|"
                         SKIPPED_PATHS["$item"]=1
-                        # Don't continue - let the while loop iterate again to try the next item
-                        # This fixes the bug where skipped items prevented further moves on the same disk
+                        continue 2
                     else
                         # ----------------------------------------------------------------
                         # VALID FOLDER FOUND - Proceed with move
                         # ----------------------------------------------------------------
+                        target_free=${DISK_SIMULATED_FREE[$(basename "$target")]}
+                        has_space=$(awk -v free="$target_free" -v sz="$size" 'BEGIN { print (free >= sz) }')
+                        if [ "$has_space" -eq 0 ]; then
+                            log_msg "WARNING: Folder '$item' ($size GB) won't fit on target disk $(basename "$target") (${target_free} GB free). Please change your moving sorting order or add more drives to get more space. Skipping to next configured path."
+                            continue
+                        fi
+
                         dst="$target/$rel_path/$(basename "$item")"
                         check_path_safety "$item" "$dst"
                         
@@ -354,6 +361,7 @@ for disk in /mnt/disk[0-9]*; do
                                 log_msg "ERROR: Failed to move '$item'. File might be in use/locked. Skipping to avoid loop."
                                 SIMULATED_PROCESSED_PATHS+="$item|"
                                 SKIPPED_PATHS["$item"]=1
+                                continue 2
                             fi
                         fi
                     fi
@@ -382,37 +390,55 @@ log_msg "--- Disk Space Management: Execution Finished ---"
 # Send a summary notification to the Unraid WebUI and notification agents
 SCRIPT_END_TIME=$(date +"%Y-%m-%d %H:%M:%S")
 
-if [ "$NOTIFY" = "true" ]; then
-    # Build the notification body with HTML for UI and plain text for agents
-    ui_body="Run finished. Total moved: $(printf "%.2f" "$TOTAL_MOVED_GB")GB in $MOVE_COUNT items.<br><br>";
-    [ "$DRY_RUN" == "true" ] && ui_body+="<b>DRY RUN: No files moved.</b><br>";
-    ui_body+="Start: $SCRIPT_START_TIME<br>End: $SCRIPT_END_TIME<br><br><b>Disk Summary:</b><br>"
-    
-    agent_msg="DSM Summary\nTotal: $(printf "%.2f" "$TOTAL_MOVED_GB")GB\n"
-    
+send_notification=false
+[ "$NOTIFY" = "true" ] && send_notification=true
+[ "$NOTIFY" = "below_threshold" ] && [ "$ANY_DISK_BELOW_THRESHOLD" = true ] && send_notification=true
+
+if [ "$send_notification" = true ]; then
+    # Build a one-line plain-text description for the WebUI and the notification agents
+    total_fmt=$(printf "%.2f" "$TOTAL_MOVED_GB")
+    if [ "$DRY_RUN" == "true" ]; then
+        summary="DRY RUN: would move ${total_fmt}GB in $MOVE_COUNT items."
+    elif [ "$ANY_DISK_BELOW_THRESHOLD" = false ]; then
+        summary="All disks above threshold, nothing moved."
+    else
+        summary="Moved ${total_fmt}GB in $MOVE_COUNT items."
+    fi
+
     # Add per-disk-pair move statistics
+    disk_lines=()
     for k in "${!MOVED_FROM_TO_GB[@]}"; do
         src=${k%->*}
-        total=${MOVED_FROM_TO_GB[$k]}
-        final=${DISK_SIMULATED_FREE[$src]}
-        ui_body+=" - $k: $(printf "%.2f" "$total")GB. New free: $(printf "%.2f" "$final")GB.<br>"
-        agent_msg+=" - $k: $(printf "%.2f" "$total")GB. New free: $(printf "%.2f" "$final")GB\n"
+        disk_lines+=("$k: $(printf "%.2f" "${MOVED_FROM_TO_GB[$k]}")GB ($src now $(printf "%.2f" "${DISK_SIMULATED_FREE[$src]}")GB free)")
     done
-    
+
+    description="$summary"
+    if [ "${#disk_lines[@]}" -gt 0 ]; then
+        detail=$(printf '%s; ' "${disk_lines[@]}")
+        description+=" ${detail%; }."
+    fi
+    [ "${#SKIPPED_PATHS[@]}" -gt 0 ] && description+=" Skipped ${#SKIPPED_PATHS[@]} path(s) (size 0/error)."
+
+    message="$summary\nStart: $SCRIPT_START_TIME\nEnd: $SCRIPT_END_TIME\n"
+    if [ "${#disk_lines[@]}" -gt 0 ]; then
+        message+="\nDisk Summary:\n"
+        for line in "${disk_lines[@]}"; do message+=" - $line\n"; done
+    fi
+
     # Add skipped paths section if any paths were skipped
     if [ "${#SKIPPED_PATHS[@]}" -gt 0 ]; then
-        ui_body+="<br><b>Skipped paths (Size 0/Error):</b><br>"
-        agent_msg+="\nSkipped paths (Size 0/Error):\n"
-        for p in "${!SKIPPED_PATHS[@]}"; do
-            ui_body+="$p<br>"
-            agent_msg+="$p\n"
-        done
+        message+="\nSkipped paths (Size 0/Error):\n"
+        for p in "${!SKIPPED_PATHS[@]}"; do message+="$p\n"; done
     fi
 
     # Append first 200 lines of log for agent notifications (email, etc.)
-    agent_msg+="\n--- Log (First 200 lines) ---\n$(head -n 200 "$TEMP_LOG_FILE")"
-    
+    message+="\n--- Log (First 200 lines) ---\n$(head -n 200 "$TEMP_LOG_FILE" | awk '{printf "%s\\n", $0}')"
+
+    importance="normal"
+    [ "$ANY_DISK_BELOW_THRESHOLD" = true ] && [ "$MOVE_COUNT" -eq 0 ] && importance="warning"
+
     # Send notification via Unraid's notify system
-    # -e = event type, -s = subject, -d = display message (HTML), -m = full message (plain text)
-    /usr/local/emhttp/plugins/dynamix/scripts/notify -e "Disk Space Management" -s "Run Summary" -d "$ui_body" -m "$agent_msg"
+    # -e = event type, -s = subject, -d = short description (one line, sent as-is to agents), -m = full message (\n separated), -i = importance
+    /usr/local/emhttp/plugins/dynamix/scripts/notify -e "Disk Space Management" -s "Run Summary" -d "$description" -m "$message" -i "$importance"
 fi
+

@@ -1,4 +1,17 @@
 # Changelog
+## 2026.12.02
+- Script: The threshold now uses the units of Unraid's "Minimum free space" share setting. Unraid saves "100 GB" as 100000000 KiB, which is 102.4 GB, and the script now compares free space against that value. Before, it compared against 100 GB, so a disk with 101 GB free was already below Unraid's minimum (the share stopped writing to it) but still above the threshold (nothing was moved).
+
+## 2026.09.18
+- Script/UI: Added "Only when a disk was below threshold" to the Notifications setting, to skip the daily "nothing to move" notification.
+- Script: The notification description is now a single plain-text line, so notification agents (Telegram, Discord, Pushover, ...) no longer show literal `<br>`/`<b>` tags. The multi-line summary moved to the notification message (email, archive).
+- Script: The log lines appended to the notification message now use `\n` like the rest of the message. Real newlines broke the archived notification file (the message stopped at the first log line and every other line became a bogus key).
+- Script: The notification is sent with "warning" importance when a disk was below the threshold and nothing could be moved.
+- Script: After a skipped folder (size 0 or failed move) the next folder of the same path is tried. Before, the script fell through to the next managed path and, when every path's first candidate was skipped, stopped with nothing moved.
+
+## 2026.04.09
+- Feature/Script: Added check to ensure target disk has enough free space to fit the folder being moved. If space is insufficient, a warning is logged and the script moves on to the next configured path.
+
 ## 2026.04.08
 - Script/UI: Fixed an issue on Unraid 7.3.0 beta where saving settings failed with an "AJAX Save Failed" (HTTP 500 or 403 Forbidden) error due to PHP 8.4 changes to `parse_ini_file` and changes to session-based CSRF tokens.
 - UI: Fixed a secondary issue where Unraid's PageRenderer prepended HTML to the AJAX response, preventing the success confirmation from displaying.
